@@ -181,3 +181,20 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--vurgu); out
 .kart.cumle-modu .kart-ust, .kart.cumle-modu .kart-lemma, .kart.cumle-modu .kart-anlam, .kart.cumle-modu .kart-not { display: none; }
 .kart.cumle-modu .kart-cumle { border-top: 0; margin-top: 0; padding-top: 0; }
 .kart.cumle-modu .cumle-ar { font-size: 19px; }
+
+/* kitaplık */
+.ust .geri + .geri { margin-inline-start: -2px; }
+.kitaplar { list-style: none; margin: 0; padding: 0; }
+.kitaplar li { margin: 0 0 12px; }
+.kitaplar button {
+  display: block; width: 100%; text-align: start; cursor: pointer;
+  background: var(--yuzey); border: 1px solid transparent; border-radius: 16px; padding: 14px 16px;
+}
+.kitaplar li.burada button { border-color: var(--vurgu); }
+.kitap-ust { display: flex; align-items: baseline; gap: 10px; }
+.kitaplar .ad { flex: 1; min-width: 0; font-family: var(--serif); font-size: 21px; line-height: 1.3; overflow-wrap: anywhere; }
+.kitaplar li.burada .ad { color: var(--vurgu); }
+.seviye-k { color: var(--vurgu); font-size: 12px; border: 1px solid var(--cizgi); border-radius: 999px; padding: 0 8px; }
+.tanitim-k { display: block; color: var(--soluk); font-size: 15px; line-height: 1.6; margin: 6px 0 0; }
+.kitap-alt { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 8px; color: var(--sonuk); font-size: 13px; }
+.kitap-alt .rozet { color: var(--vurgu); }

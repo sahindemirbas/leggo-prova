@@ -1,9 +1,17 @@
-/* Leggo web okuru (Arapça deneme). Sunucu yok, bağımlılık yok.
-   Kalıcı veri: yalnız localStorage["leggo-ar-bolum"] = kalınan bölüm ("01".."20"). */
+/* Leggo web okuru (Arapça deneme): 14 kitap. Sunucu yok, bağımlılık yok.
+   Rotalar: #/ kitaplık, #/kitap/<kimlik> kitap kapağı, #/kitap/<kimlik>/bolum/NN bölüm;
+   eski #/bolum/NN kök kitabın (telefono-sbagliato) bölümüne yönlenir.
+   Veri: veri/kitaplik.json (küçük dizin), veri/<kimlik>/kitap.json, veri/<kimlik>/bolumNN.json;
+   ses adresi = kitap.ses_taban + bolum.ses (göreli, ör. ../leggo-prova-ses1/<kimlik>/cap01.mp3).
+   Kalıcı veri yalnız localStorage: "leggo-ar-konum" = {kimlik: "NN"}, "leggo-ar-son" = son kitap.
+   Eski "leggo-ar-bolum" (tek kitap sürümü) kök kitabın konumu olarak devralınır. */
 (function () {
   "use strict";
 
-  var ANAHTAR = "leggo-ar-bolum";
+  var KOK_KITAP = "telefono-sbagliato";
+  var ESKI_ANAHTAR = "leggo-ar-bolum";
+  var KONUM_ANAHTAR = "leggo-ar-konum";
+  var SON_ANAHTAR = "leggo-ar-son";
   var uyg = document.getElementById("uygulama");
   var ses = document.getElementById("ses");
   var calar = document.getElementById("calar");
@@ -13,7 +21,9 @@
   var kart = document.getElementById("kart");
   var perde = document.getElementById("perde");
 
-  var kitap = null;          // veri/kitap.json
+  var kitaplik = null;       // veri/kitaplik.json
+  var kitaplar = {};         // kimlik -> veri/<kimlik>/kitap.json (önbellek)
+  var kitap = null;          // açık kitap
   var bolum = null;          // açık bölüm verisi
   var kelimeler = [];        // açık bölümün kelime span'leri (belirteç sırasıyla)
   var basTablo = [];         // zaman başlangıçları (ikili arama için)
@@ -46,12 +56,48 @@
   }
   function dakika(sn) { return Math.max(1, Math.round(sn / 60)) + " د"; }
   function sayac(no) { return "الفصل " + Number(no) + " / " + kitap.bolumler.length; }
-  function kaydet(no) { try { localStorage.setItem(ANAHTAR, no); } catch (e) { /* özel kip */ } }
-  function kalinan() {
-    var no = null;
-    try { no = localStorage.getItem(ANAHTAR); } catch (e) { no = null; }
-    return kitap && kitap.bolumler.some(function (b) { return b.no === no; }) ? no : null;
+  function konumlar() {
+    var k = null;
+    try { k = JSON.parse(localStorage.getItem(KONUM_ANAHTAR) || "null"); } catch (e) { k = null; }
+    if (!k || typeof k !== "object") k = {};
+    if (!k[KOK_KITAP]) {          // tek kitap sürümünden kalan konum
+      var eski = null;
+      try { eski = localStorage.getItem(ESKI_ANAHTAR); } catch (e) { eski = null; }
+      if (eski && /^\d\d$/.test(eski)) k[KOK_KITAP] = eski;
+    }
+    return k;
   }
+  function kaydet(kimlik, no) {
+    try {
+      var k = konumlar();
+      k[kimlik] = no;
+      localStorage.setItem(KONUM_ANAHTAR, JSON.stringify(k));
+      localStorage.setItem(SON_ANAHTAR, kimlik);
+    } catch (e) { /* özel kip */ }
+  }
+  function kitapVar(kimlik) {
+    return kitaplik.kitaplar.some(function (x) { return x.kimlik === kimlik; });
+  }
+  function kalinan(kt) {      // kt: kitap.json; geçerli kalınan bölüm ya da null
+    var no = konumlar()[kt.kimlik] || null;
+    return kt.bolumler.some(function (b) { return b.no === no; }) ? no : null;
+  }
+  function sonKitap() {
+    var s = null;
+    try { s = localStorage.getItem(SON_ANAHTAR); } catch (e) { s = null; }
+    var k = konumlar();
+    if (s && kitapVar(s) && k[s]) return s;
+    if (k[KOK_KITAP]) return KOK_KITAP;   // yalnız eski anahtar varsa
+    return null;
+  }
+  function kitapYukle(kimlik) {
+    if (kitaplar[kimlik]) return Promise.resolve(kitaplar[kimlik]);
+    return getir("veri/" + kimlik + "/kitap.json").then(function (k) { kitaplar[kimlik] = k; return k; });
+  }
+  function kitapOzet(kimlik) {
+    return kitaplik.kitaplar.filter(function (x) { return x.kimlik === kimlik; })[0];
+  }
+  function bolumAdresi(kimlik, no) { return "#/kitap/" + kimlik + "/bolum/" + no; }
   function getir(yol) {
     return fetch(yol, { cache: "no-cache" }).then(function (y) {
       if (!y.ok) throw new Error(yol + " " + y.status);
@@ -70,16 +116,85 @@
     return dizi;
   }
 
-  // ---------- yönlendirme (#/ ve #/bolum/NN) ----------
+  // ---------- yönlendirme ----------
+  var rotaSayaci = 0;
   function rota() {
     kartKapat();
-    var m = /^#\/bolum\/(\d\d)$/.exec(location.hash);
-    if (m && kitap.bolumler.some(function (b) { return b.no === m[1]; })) {
-      bolumAc(m[1]);
-    } else {
+    var h = location.hash;
+    var eski = /^#\/bolum\/(\d\d)$/.exec(h);
+    if (eski) { location.replace(bolumAdresi(KOK_KITAP, eski[1])); return; }
+    var m = /^#\/kitap\/([a-z0-9-]+)(?:\/bolum\/(\d\d))?$/.exec(h);
+    if (!m || !kitapVar(m[1])) {
+      ++rotaSayaci;
       sesBirak();
-      acilis();
+      kitaplikCiz();
+      return;
     }
+    var sira = ++rotaSayaci;
+    if (!m[2]) sesBirak();
+    if (!kitaplar[m[1]]) {
+      uyg.textContent = "";
+      uyg.appendChild(el("p", "yukleniyor", "جار تحميل الكتاب…"));
+    }
+    kitapYukle(m[1]).then(function (k) {
+      if (sira !== rotaSayaci) return;
+      kitap = k;
+      if (m[2] && k.bolumler.some(function (b) { return b.no === m[2]; })) bolumAc(m[2]);
+      else { sesBirak(); acilis(); }
+    }).catch(function () {
+      if (sira !== rotaSayaci) return;
+      hata("تعذر تحميل الكتاب. تحقق من الاتصال ثم أعد تحميل الصفحة.");
+    });
+  }
+
+  // ---------- kitaplık ----------
+  function kitaplikCiz() {
+    bolum = null; kitap = null;
+    document.title = "Leggo";
+    uyg.textContent = "";
+    var bas = el("section", "kapak");
+    bas.appendChild(it("h1", "", "Leggo"));
+    bas.appendChild(el("p", "tanitim", "روايات قصيرة بالإيطالية السهلة، مع الصوت وشرح الكلمات بالعربية. اختر كتابا."));
+    uyg.appendChild(bas);
+
+    var konum = konumlar();
+    var son = sonKitap();
+    if (son) {
+      var oz = kitapOzet(son);
+      var devam = el("button", "devam");
+      devam.type = "button";
+      devam.appendChild(document.createTextNode("تابع من حيث توقفت: "));
+      devam.appendChild(bdiIt(oz.baslik));
+      devam.appendChild(document.createTextNode("، الفصل " + Number(konum[son]) + " / " + oz.bolum));
+      devam.addEventListener("click", function () { location.hash = bolumAdresi(son, konum[son]); });
+      uyg.appendChild(devam);
+    }
+
+    uyg.appendChild(el("h2", "liste-baslik", "الكتب: " + kitaplik.kitaplar.length));
+    var ul = el("ul", "kitaplar");
+    kitaplik.kitaplar.forEach(function (x, xi) {
+      var li = el("li", x.kimlik === son ? "burada" : "");
+      var d = el("button");
+      d.type = "button";
+      var ust = el("span", "kitap-ust");
+      ust.appendChild(it("span", "ad", x.baslik));
+      if (x.seviye) {
+        var sv = el("span", "seviye-k");
+        sv.appendChild(bdiIt(x.seviye));
+        ust.appendChild(sv);
+      }
+      d.appendChild(ust);
+      d.appendChild(el("span", "tanitim-k", x.tanitim));
+      var alt = el("span", "kitap-alt");
+      alt.appendChild(el("span", "", "الكتاب " + (xi + 1) + " / " + kitaplik.kitaplar.length + "، " + x.bolum + " فصلا"));
+      if (konum[x.kimlik]) alt.appendChild(el("span", "rozet", "توقفت عند الفصل " + Number(konum[x.kimlik])));
+      d.appendChild(alt);
+      d.addEventListener("click", function () { location.hash = "#/kitap/" + x.kimlik; });
+      li.appendChild(d);
+      ul.appendChild(li);
+    });
+    uyg.appendChild(ul);
+    window.scrollTo(0, 0);
   }
 
   // ---------- açılış ----------
@@ -87,6 +202,12 @@
     bolum = null;
     document.title = "Leggo: " + kitap.baslik;
     uyg.textContent = "";
+    var ustK = el("div", "ust");
+    var kl0 = el("button", "geri", "المكتبة");
+    kl0.type = "button";
+    kl0.addEventListener("click", function () { location.hash = "#/"; });
+    ustK.appendChild(kl0);
+    uyg.appendChild(ustK);
     var kapak = el("section", "kapak");
     kapak.appendChild(it("h1", "", kitap.baslik));
     var sv = el("div", "seviye");
@@ -97,11 +218,11 @@
     kapak.appendChild(el("p", "tanitim", kitap.tanitim));
     uyg.appendChild(kapak);
 
-    var k = kalinan();
+    var k = kalinan(kitap);
     var hedef = k || kitap.bolumler[0].no;
     var devam = el("button", "devam", k ? "تابع من حيث توقفت: " + sayac(k) : "ابدأ القراءة: " + sayac(hedef));
     devam.type = "button";
-    devam.addEventListener("click", function () { location.hash = "#/bolum/" + hedef; });
+    devam.addEventListener("click", function () { location.hash = bolumAdresi(kitap.kimlik, hedef); });
     uyg.appendChild(devam);
 
     var kl = el("section", "kilavuz");
@@ -131,7 +252,7 @@
       d.appendChild(ad);
       if (b.no === k) d.appendChild(el("span", "rozet", "توقفت هنا"));
       d.appendChild(el("span", "sure", dakika(b.sure)));
-      d.addEventListener("click", function () { location.hash = "#/bolum/" + b.no; });
+      d.addEventListener("click", function () { location.hash = bolumAdresi(kitap.kimlik, b.no); });
       li.appendChild(d);
       ul.appendChild(li);
     });
@@ -142,13 +263,14 @@
   // ---------- bölüm ----------
   function bolumAc(no) {
     var sira = ++yuklemeSayaci;
+    var kt = kitap;
     sesBirak();
     uyg.textContent = "";
     uyg.appendChild(el("p", "yukleniyor", "جار تحميل الفصل…"));
-    getir("veri/bolum" + no + ".json").then(function (v) {
-      if (sira !== yuklemeSayaci) return;
+    getir("veri/" + kt.kimlik + "/bolum" + no + ".json").then(function (v) {
+      if (sira !== yuklemeSayaci || kitap !== kt) return;
       bolum = v;
-      kaydet(no);
+      kaydet(kt.kimlik, no);
       bolumCiz();
     }).catch(function () {
       if (sira !== yuklemeSayaci) return;
@@ -164,9 +286,13 @@
     basTablo = v.zaman.map(function (z) { return z[0]; });
 
     var ust = el("div", "ust");
+    var kl = el("button", "geri", "المكتبة");
+    kl.type = "button";
+    kl.addEventListener("click", function () { location.hash = "#/"; });
+    ust.appendChild(kl);
     var geri = el("button", "geri", "الفصول");
     geri.type = "button";
-    geri.addEventListener("click", function () { location.hash = "#/"; });
+    geri.addEventListener("click", function () { location.hash = "#/kitap/" + kitap.kimlik; });
     ust.appendChild(geri);
     ust.appendChild(el("span", "baslik", sayac(v.no)));
     uyg.appendChild(ust);
@@ -265,16 +391,16 @@
     if (sira > 0) {
       var o = el("button", "", "الفصل السابق");
       o.type = "button";
-      o.addEventListener("click", function () { location.hash = "#/bolum/" + kitap.bolumler[sira - 1].no; });
+      o.addEventListener("click", function () { location.hash = bolumAdresi(kitap.kimlik, kitap.bolumler[sira - 1].no); });
       gz.appendChild(o);
     }
     if (sira < kitap.bolumler.length - 1) {
       var n = el("button", "ana", "الفصل التالي");
       n.type = "button";
-      n.addEventListener("click", function () { location.hash = "#/bolum/" + kitap.bolumler[sira + 1].no; });
+      n.addEventListener("click", function () { location.hash = bolumAdresi(kitap.kimlik, kitap.bolumler[sira + 1].no); });
       gz.appendChild(n);
     } else {
-      var a = el("button", "ana", "انتهى الكتاب: العودة إلى الفصول");
+      var a = el("button", "ana", "انتهى الكتاب: العودة إلى المكتبة");
       a.type = "button";
       a.addEventListener("click", function () { location.hash = "#/"; });
       gz.appendChild(a);
@@ -390,7 +516,7 @@
   function sesKur(v) {
     ses.pause();
     ses.preload = "none";
-    ses.src = v.ses;          // preload yok: kullanıcı oynatınca iner
+    ses.src = kitap.ses_taban + v.ses;   // preload yok: kullanıcı oynatınca iner
     cubuk.max = String(v.sure);
     cubuk.value = "0";
     sureYazi.textContent = "0:00 / " + sureYaz(v.sure);
@@ -497,13 +623,13 @@
 
   // Test kancası (başsız denetim için): salt okunur durum.
   window.leggoDurum = function () {
-    return { bolum: bolum && bolum.no, simdiki: simdiki, zaman: ses.currentTime,
+    return { kitap: kitap && kitap.kimlik, bolum: bolum && bolum.no, sesAdres: ses.getAttribute("src"), simdiki: simdiki, zaman: ses.currentTime,
              duraklatildi: ses.paused, hazir: ses.readyState, kartAcik: !kart.hidden };
   };
 
   // ---------- başlat ----------
-  getir("veri/kitap.json").then(function (k) {
-    kitap = k;
+  getir("veri/kitaplik.json").then(function (k) {
+    kitaplik = k;
     window.addEventListener("hashchange", rota);
     rota();
   }).catch(function () {
