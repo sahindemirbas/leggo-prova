@@ -176,6 +176,14 @@
       var li = el("li", x.kimlik === son ? "burada" : "");
       var d = el("button");
       d.type = "button";
+      if (x.kapak) {
+        var kg = document.createElement("img");
+        kg.className = "kapak-k"; kg.alt = ""; kg.loading = "lazy"; kg.decoding = "async";
+        kg.width = 600; kg.height = 900;
+        kg.src = "veri/" + x.kimlik + "/kapak.jpg";
+        d.appendChild(kg);
+      }
+      var govde = el("span", "kitap-govde");
       var ust = el("span", "kitap-ust");
       ust.appendChild(it("span", "ad", x.baslik));
       if (x.seviye) {
@@ -183,12 +191,13 @@
         sv.appendChild(bdiIt(x.seviye));
         ust.appendChild(sv);
       }
-      d.appendChild(ust);
-      d.appendChild(el("span", "tanitim-k", x.tanitim));
+      govde.appendChild(ust);
+      govde.appendChild(el("span", "tanitim-k", x.tanitim));
       var alt = el("span", "kitap-alt");
       alt.appendChild(el("span", "", "الكتاب " + (xi + 1) + " / " + kitaplik.kitaplar.length + "، " + x.bolum + " فصلا"));
       if (konum[x.kimlik]) alt.appendChild(el("span", "rozet", "توقفت عند الفصل " + Number(konum[x.kimlik])));
-      d.appendChild(alt);
+      govde.appendChild(alt);
+      d.appendChild(govde);
       d.addEventListener("click", function () { location.hash = "#/kitap/" + x.kimlik; });
       li.appendChild(d);
       ul.appendChild(li);
@@ -209,6 +218,12 @@
     ustK.appendChild(kl0);
     uyg.appendChild(ustK);
     var kapak = el("section", "kapak");
+    if (kitap.kapak) {
+      var kb = document.createElement("img");
+      kb.className = "kapak-b"; kb.alt = ""; kb.width = 600; kb.height = 900;
+      kb.src = "veri/" + kitap.kimlik + "/kapak.jpg";
+      kapak.appendChild(kb);
+    }
     kapak.appendChild(it("h1", "", kitap.baslik));
     var sv = el("div", "seviye");
     sv.appendChild(document.createTextNode("كتاب بالإيطالية، المستوى "));
