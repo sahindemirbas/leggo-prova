@@ -104,8 +104,21 @@
     devam.addEventListener("click", function () { location.hash = "#/bolum/" + hedef; });
     uyg.appendChild(devam);
 
-    uyg.appendChild(el("p", "alt-not",
-      "المس أي كلمة إيطالية لترى معناها بالعربية وترجمة الجملة. اضغط زر التشغيل لتستمع إلى الفصل وتتابع الكلمات."));
+    var kl = el("section", "kilavuz");
+    kl.appendChild(el("h2", "", "كيف تستعمل هذه الصفحة"));
+    var ol = el("ol");
+    [["المس كلمة", "يظهر معناها بالعربية ونوعها، ومعها الجملة وترجمتها."],
+     ["اضغط مطولا على كلمة", "تتلون الجملة كلها وتظهر ترجمتها بالعربية."],
+     ["اضغط زر التشغيل أسفل الصفحة", "تستمع إلى الفصل، والكلمة المقروءة تتلون أثناء القراءة."],
+     ["في آخر كل فصل", "عبارات مفيدة، كلمات الفصل، وأسئلة قصيرة."]
+    ].forEach(function (m) {
+      var li = el("li");
+      li.appendChild(el("strong", "", m[0] + ": "));
+      li.appendChild(document.createTextNode(m[1]));
+      ol.appendChild(li);
+    });
+    kl.appendChild(ol);
+    uyg.insertBefore(kl, devam);
 
     uyg.appendChild(el("h2", "liste-baslik", "الفصول"));
     var ul = el("ul", "liste");
@@ -177,14 +190,36 @@
         var sy = el("p", "sayac", sayac(v.no));
         sy.dir = "rtl"; sy.lang = "ar";
         kap.appendChild(sy);
-        var ip = el("p", "ipucu", "المس كلمة لترى معناها.");
+        var ip = el("p", "ipucu", "المس كلمة لترى معناها. اضغط مطولا لترى ترجمة الجملة.");
         ip.dir = "rtl"; ip.lang = "ar";
         kap.appendChild(ip);
       }
     });
     kap.addEventListener("click", function (olay) {
       var h = olay.target.closest ? olay.target.closest(".k") : null;
+      if (uzunOldu) { uzunOldu = false; return; }
       if (h) kartAc(Number(h.dataset.i));
+    });
+    // uzun basma: cümle çevirisi
+    var uzunZ = null, uzunX = 0, uzunY = 0;
+    function uzunIptal() { if (uzunZ) { clearTimeout(uzunZ); uzunZ = null; } }
+    kap.addEventListener("pointerdown", function (olay) {
+      var h = olay.target.closest ? olay.target.closest(".k") : null;
+      uzunIptal(); uzunOldu = false;
+      if (!h || (olay.pointerType === "mouse" && olay.button !== 0)) return;
+      uzunX = olay.clientX; uzunY = olay.clientY;
+      uzunZ = setTimeout(function () {
+        uzunZ = null; uzunOldu = true; uzunKilit = true;
+        if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) {} }
+        kartAc(Number(h.dataset.i), true);
+      }, 450);
+    });
+    kap.addEventListener("pointermove", function (olay) {
+      if (uzunZ && (Math.abs(olay.clientX - uzunX) > 10 || Math.abs(olay.clientY - uzunY) > 10)) uzunIptal();
+    });
+    ["pointerup", "pointercancel", "pointerleave"].forEach(function (ad) { kap.addEventListener(ad, uzunIptal); });
+    kap.addEventListener("contextmenu", function (olay) {
+      if (olay.target.closest && olay.target.closest(".k")) olay.preventDefault();
     });
     uyg.appendChild(kap);
 
@@ -298,11 +333,19 @@
     for (var k = 0; k < c.length; k++) if (c[k][0] <= i && i <= c[k][1]) return c[k];
     return null;
   }
-  function kartAc(i) {
+  var uzunOldu = false, cumleAralik = null;
+  function cumleIsaret(c, ekle) {
+    if (!c) return;
+    for (var k = c[0]; k <= c[1]; k++) if (kelimeler[k]) kelimeler[k].classList.toggle("cumle-secili", ekle);
+  }
+  function kartAc(i, yalnizCumle) {
     if (!bolum) return;
     if (seciliI >= 0 && kelimeler[seciliI]) kelimeler[seciliI].classList.remove("secili");
+    cumleIsaret(cumleAralik, false); cumleAralik = null;
     seciliI = i;
-    kelimeler[i].classList.add("secili");
+    kart.classList.toggle("cumle-modu", !!yalnizCumle);
+    if (yalnizCumle) { cumleAralik = cumleBul(i); cumleIsaret(cumleAralik, true); }
+    else kelimeler[i].classList.add("secili");
     var g = bolum.e[i] >= 0 ? bolum.sozluk[bolum.e[i]] : null;
     document.getElementById("kart-kelime").textContent = kelimeler[i].textContent;
     var lemma = document.getElementById("kart-lemma");
@@ -324,10 +367,16 @@
     kart.hidden = true;
     perde.hidden = true;
     if (seciliI >= 0 && kelimeler[seciliI]) kelimeler[seciliI].classList.remove("secili");
+    cumleIsaret(cumleAralik, false); cumleAralik = null;
     seciliI = -1;
   }
   document.getElementById("kart-kapat").addEventListener("click", kartKapat);
-  perde.addEventListener("click", kartKapat);
+  // uzun basmada parmak kalkarken gelen dokunma perdeye düşüp kartı kapatmasın
+  var uzunKilit = false;
+  ["pointerup", "pointercancel"].forEach(function (ad) {
+    document.addEventListener(ad, function () { if (uzunKilit) setTimeout(function () { uzunKilit = false; }, 400); }, true);
+  });
+  perde.addEventListener("click", function () { if (!uzunKilit) kartKapat(); });
   document.addEventListener("keydown", function (o) { if (o.key === "Escape") kartKapat(); });
   document.getElementById("kart-dinle").addEventListener("click", function () {
     if (seciliI < 0 || !bolum) return;
