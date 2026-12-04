@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#14120f">
+<meta name="color-scheme" content="dark">
+<title>Leggo: Il telefono sbagliato</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="okur.css">
+</head>
+<body>
+<div class="deneme" role="note">نسخة تجريبية: هذه الصفحة لاختبار الشروح العربية، وقد تحتوي على أخطاء.</div>
+<main id="uygulama" aria-live="polite">
+  <p class="yukleniyor">جار التحميل…</p>
+</main>
+
+<div id="perde" class="perde" hidden></div>
+<section id="kart" class="kart" role="dialog" aria-modal="false" aria-labelledby="kart-kelime" hidden>
+  <div class="kart-tutamak" aria-hidden="true"></div>
+  <div class="kart-ust">
+    <h2 id="kart-kelime" class="kart-kelime" dir="ltr" lang="it"></h2>
+  </div>
+  <p class="kart-lemma"><span id="kart-lemma" dir="ltr" lang="it"></span> <span id="kart-tur" class="tur"></span></p>
+  <p id="kart-anlam" class="kart-anlam"></p>
+  <p id="kart-not" class="kart-not"></p>
+  <div class="kart-cumle">
+    <p class="etiket">الجملة</p>
+    <p id="kart-it" class="cumle-it" dir="ltr" lang="it"></p>
+    <p id="kart-ar" class="cumle-ar"></p>
+  </div>
+  <div class="kart-dugmeler">
+    <button type="button" id="kart-dinle" class="dugme ikincil">استمع من هذه الجملة</button>
+    <button type="button" id="kart-kapat" class="dugme">إغلاق</button>
+  </div>
+</section>
+
+<div id="calar" class="calar" dir="ltr" hidden>
+  <div class="calar-ic">
+    <div class="calar-zaman"><span id="calar-sure">0:00 / 0:00</span><span id="calar-durum" class="calar-durum" dir="rtl"></span></div>
+    <input id="calar-cubuk" class="calar-cubuk" type="range" min="0" max="1" step="0.1" value="0" aria-label="موضع التشغيل">
+    <div class="calar-dugmeler">
+      <button type="button" id="calar-geri" class="yuvarlak" aria-label="رجوع 10 ثوان">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/><text x="12" y="16.2" text-anchor="middle">10</text></svg>
+      </button>
+      <button type="button" id="calar-oynat" class="oynat" aria-label="تشغيل">
+        <svg class="ikon-oynat" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+        <svg class="ikon-durdur" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+      </button>
+      <button type="button" id="calar-ileri" class="yuvarlak" aria-label="تقديم 10 ثوان">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"/><text x="12" y="16.2" text-anchor="middle">10</text></svg>
+      </button>
+    </div>
+  </div>
+  <audio id="ses" preload="none"></audio>
+</div>
+<script src="okur.js"></script>
+</body>
+</html>

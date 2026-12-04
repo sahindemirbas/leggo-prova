@@ -1,0 +1,463 @@
+/* Leggo web okuru (Arapça deneme). Sunucu yok, bağımlılık yok.
+   Kalıcı veri: yalnız localStorage["leggo-ar-bolum"] = kalınan bölüm ("01".."20"). */
+(function () {
+  "use strict";
+
+  var ANAHTAR = "leggo-ar-bolum";
+  var uyg = document.getElementById("uygulama");
+  var ses = document.getElementById("ses");
+  var calar = document.getElementById("calar");
+  var cubuk = document.getElementById("calar-cubuk");
+  var sureYazi = document.getElementById("calar-sure");
+  var durumYazi = document.getElementById("calar-durum");
+  var kart = document.getElementById("kart");
+  var perde = document.getElementById("perde");
+
+  var kitap = null;          // veri/kitap.json
+  var bolum = null;          // açık bölüm verisi
+  var kelimeler = [];        // açık bölümün kelime span'leri (belirteç sırasıyla)
+  var basTablo = [];         // zaman başlangıçları (ikili arama için)
+  var simdiki = -1;          // vurgulu belirteç
+  var seciliI = -1;          // kartı açık belirteç
+  var dongu = 0;             // requestAnimationFrame kimliği
+  var yuklemeSayaci = 0;     // eski bölüm isteklerini yok saymak için
+
+  // ---------- yardımcılar ----------
+  function el(ad, sinif, metin) {
+    var e = document.createElement(ad);
+    if (sinif) e.className = sinif;
+    if (metin != null) e.textContent = metin;
+    return e;
+  }
+  function it(ad, sinif, metin) {   // İtalyanca öğe: LTR + lang
+    var e = el(ad, sinif, metin);
+    e.dir = "ltr"; e.lang = "it";
+    return e;
+  }
+  function bdiIt(metin) {
+    var b = document.createElement("bdi");
+    b.dir = "ltr"; b.lang = "it"; b.textContent = metin;
+    return b;
+  }
+  function sureYaz(sn) {
+    if (!isFinite(sn) || sn < 0) sn = 0;
+    var d = Math.floor(sn / 60), s = Math.floor(sn % 60);
+    return d + ":" + (s < 10 ? "0" : "") + s;
+  }
+  function dakika(sn) { return Math.max(1, Math.round(sn / 60)) + " د"; }
+  function sayac(no) { return "الفصل " + Number(no) + " / " + kitap.bolumler.length; }
+  function kaydet(no) { try { localStorage.setItem(ANAHTAR, no); } catch (e) { /* özel kip */ } }
+  function kalinan() {
+    var no = null;
+    try { no = localStorage.getItem(ANAHTAR); } catch (e) { no = null; }
+    return kitap && kitap.bolumler.some(function (b) { return b.no === no; }) ? no : null;
+  }
+  function getir(yol) {
+    return fetch(yol, { cache: "no-cache" }).then(function (y) {
+      if (!y.ok) throw new Error(yol + " " + y.status);
+      return y.json();
+    });
+  }
+  function hata(metin) {
+    uyg.textContent = "";
+    uyg.appendChild(el("p", "hata", metin));
+  }
+  function karistir(dizi) {
+    for (var i = dizi.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = dizi[i]; dizi[i] = dizi[j]; dizi[j] = t;
+    }
+    return dizi;
+  }
+
+  // ---------- yönlendirme (#/ ve #/bolum/NN) ----------
+  function rota() {
+    kartKapat();
+    var m = /^#\/bolum\/(\d\d)$/.exec(location.hash);
+    if (m && kitap.bolumler.some(function (b) { return b.no === m[1]; })) {
+      bolumAc(m[1]);
+    } else {
+      sesBirak();
+      acilis();
+    }
+  }
+
+  // ---------- açılış ----------
+  function acilis() {
+    bolum = null;
+    document.title = "Leggo: " + kitap.baslik;
+    uyg.textContent = "";
+    var kapak = el("section", "kapak");
+    kapak.appendChild(it("h1", "", kitap.baslik));
+    var sv = el("div", "seviye");
+    sv.appendChild(document.createTextNode("كتاب بالإيطالية، المستوى "));
+    sv.appendChild(bdiIt(kitap.seviye || "A2"));
+    sv.appendChild(document.createTextNode("، " + kitap.bolumler.length + " فصلا"));
+    kapak.appendChild(sv);
+    kapak.appendChild(el("p", "tanitim", kitap.tanitim));
+    uyg.appendChild(kapak);
+
+    var k = kalinan();
+    var hedef = k || kitap.bolumler[0].no;
+    var devam = el("button", "devam", k ? "تابع من حيث توقفت: " + sayac(k) : "ابدأ القراءة: " + sayac(hedef));
+    devam.type = "button";
+    devam.addEventListener("click", function () { location.hash = "#/bolum/" + hedef; });
+    uyg.appendChild(devam);
+
+    uyg.appendChild(el("p", "alt-not",
+      "المس أي كلمة إيطالية لترى معناها بالعربية وترجمة الجملة. اضغط زر التشغيل لتستمع إلى الفصل وتتابع الكلمات."));
+
+    uyg.appendChild(el("h2", "liste-baslik", "الفصول"));
+    var ul = el("ul", "liste");
+    kitap.bolumler.forEach(function (b) {
+      var li = el("li", b.no === k ? "burada" : "");
+      var d = el("button");
+      d.type = "button";
+      d.appendChild(el("span", "no", String(Number(b.no))));
+      var ad = it("span", "ad", b.baslik);
+      d.appendChild(ad);
+      if (b.no === k) d.appendChild(el("span", "rozet", "توقفت هنا"));
+      d.appendChild(el("span", "sure", dakika(b.sure)));
+      d.addEventListener("click", function () { location.hash = "#/bolum/" + b.no; });
+      li.appendChild(d);
+      ul.appendChild(li);
+    });
+    uyg.appendChild(ul);
+    window.scrollTo(0, 0);
+  }
+
+  // ---------- bölüm ----------
+  function bolumAc(no) {
+    var sira = ++yuklemeSayaci;
+    sesBirak();
+    uyg.textContent = "";
+    uyg.appendChild(el("p", "yukleniyor", "جار تحميل الفصل…"));
+    getir("veri/bolum" + no + ".json").then(function (v) {
+      if (sira !== yuklemeSayaci) return;
+      bolum = v;
+      kaydet(no);
+      bolumCiz();
+    }).catch(function () {
+      if (sira !== yuklemeSayaci) return;
+      hata("تعذرت قراءة الفصل.");
+    });
+  }
+
+  function bolumCiz() {
+    var v = bolum;
+    document.title = v.etiket + ": " + v.baslik;
+    uyg.textContent = "";
+    kelimeler = []; simdiki = -1; seciliI = -1;
+    basTablo = v.zaman.map(function (z) { return z[0]; });
+
+    var ust = el("div", "ust");
+    var geri = el("button", "geri", "الفصول");
+    geri.type = "button";
+    geri.addEventListener("click", function () { location.hash = "#/"; });
+    ust.appendChild(geri);
+    ust.appendChild(el("span", "baslik", sayac(v.no)));
+    uyg.appendChild(ust);
+
+    // Metin: ilk paragraf başlık, kelimeler belirteç sırasıyla span.
+    var kap = el("article", "metin");
+    kap.dir = "ltr"; kap.lang = "it";
+    var i = 0;
+    v.paragraflar.forEach(function (p, pi) {
+      var blok = el(pi === 0 ? "h1" : "p", pi === 0 ? "bolum-baslik" : "");
+      p.split(" ").forEach(function (b, bi) {
+        if (bi) blok.appendChild(document.createTextNode(" "));
+        var s = el("span", "k" + (v.e[i] >= 0 ? " sozluk" : ""), b);
+        s.dataset.i = String(i);
+        blok.appendChild(s);
+        kelimeler.push(s);
+        i++;
+      });
+      kap.appendChild(blok);
+      if (pi === 0) {
+        var sy = el("p", "sayac", sayac(v.no));
+        sy.dir = "rtl"; sy.lang = "ar";
+        kap.appendChild(sy);
+        var ip = el("p", "ipucu", "المس كلمة لترى معناها.");
+        ip.dir = "rtl"; ip.lang = "ar";
+        kap.appendChild(ip);
+      }
+    });
+    kap.addEventListener("click", function (olay) {
+      var h = olay.target.closest ? olay.target.closest(".k") : null;
+      if (h) kartAc(Number(h.dataset.i));
+    });
+    uyg.appendChild(kap);
+
+    uyg.appendChild(bolumSonu(v));
+    sesKur(v);
+    window.scrollTo(0, 0);
+  }
+
+  function bolumSonu(v) {
+    var s = el("section", "bolum-sonu");
+    if (v.kaliplar.length) {
+      s.appendChild(el("h2", "", "العبارات"));
+      s.appendChild(el("p", "aciklama", "عبارات مفيدة من هذا الفصل."));
+      v.kaliplar.forEach(function (k) {
+        var d = el("div", "kalip");
+        d.appendChild(it("p", "it", k.it));
+        d.appendChild(el("p", "ar", k.ar));
+        if (k.not) d.appendChild(el("p", "not", k.not));
+        s.appendChild(d);
+      });
+    }
+    if (v.parole.length) {
+      var h = el("h2");
+      h.appendChild(bdiIt("Parole utili"));
+      h.appendChild(document.createTextNode(": كلمات مفيدة"));
+      s.appendChild(h);
+      var g = el("div", "parolalar");
+      v.parole.forEach(function (p) {
+        var d = el("div", "parola");
+        d.appendChild(it("p", "it", p.it));
+        d.appendChild(el("p", "ar", p.ar));
+        g.appendChild(d);
+      });
+      s.appendChild(g);
+    }
+    if (v.sorular.length) {
+      s.appendChild(el("h2", "", "أسئلة الفهم"));
+      s.appendChild(el("p", "aciklama", "اختر الإجابة الصحيحة. بعد الإجابة ترى الجملة من النص."));
+      v.sorular.forEach(function (q, qi) { s.appendChild(soruCiz(q, qi, v.sorular.length)); });
+    }
+    var gz = el("nav", "gezinti");
+    var sira = kitap.bolumler.map(function (b) { return b.no; }).indexOf(v.no);
+    if (sira > 0) {
+      var o = el("button", "", "الفصل السابق");
+      o.type = "button";
+      o.addEventListener("click", function () { location.hash = "#/bolum/" + kitap.bolumler[sira - 1].no; });
+      gz.appendChild(o);
+    }
+    if (sira < kitap.bolumler.length - 1) {
+      var n = el("button", "ana", "الفصل التالي");
+      n.type = "button";
+      n.addEventListener("click", function () { location.hash = "#/bolum/" + kitap.bolumler[sira + 1].no; });
+      gz.appendChild(n);
+    } else {
+      var a = el("button", "ana", "انتهى الكتاب: العودة إلى الفصول");
+      a.type = "button";
+      a.addEventListener("click", function () { location.hash = "#/"; });
+      gz.appendChild(a);
+    }
+    s.appendChild(gz);
+    return s;
+  }
+
+  function soruCiz(q, qi, toplam) {
+    var d = el("div", "soru");
+    d.appendChild(el("p", "sayac-k", "السؤال " + (qi + 1) + " / " + toplam));
+    d.appendChild(it("p", "it", q.soru));
+    if (q.ar) d.appendChild(el("p", "ar", q.ar));
+    var kutu = el("div");
+    var alt = el("div");
+    function kur() {
+      kutu.textContent = ""; alt.textContent = "";
+      karistir([0, 1, 2]).forEach(function (si) {
+        var b = it("button", "secenek", q.secenekler[si]);
+        b.type = "button";
+        b.addEventListener("click", function () {
+          var dogru = si === q.dogru;
+          Array.prototype.forEach.call(kutu.children, function (c) { c.disabled = true; });
+          b.classList.add(dogru ? "dogru" : "yanlis");
+          if (!dogru) {
+            Array.prototype.forEach.call(kutu.children, function (c) {
+              if (Number(c.dataset.s) === q.dogru) c.classList.add("dogru");
+            });
+          }
+          alt.appendChild(el("p", "sonuc " + (dogru ? "iyi" : "kotu"), dogru ? "صحيح" : "خطأ"));
+          if (q.kanit) {
+            var k = el("div", "kanit");
+            k.appendChild(el("p", "etiket", "من النص"));
+            k.appendChild(it("p", "it", q.kanit));
+            if (q.kanit_ar) k.appendChild(el("p", "ar", q.kanit_ar));
+            alt.appendChild(k);
+          }
+          var t = el("button", "tekrar", "حاول مرة أخرى");
+          t.type = "button";
+          t.addEventListener("click", kur);
+          alt.appendChild(t);
+        });
+        b.dataset.s = String(si);
+        kutu.appendChild(b);
+      });
+    }
+    kur();
+    d.appendChild(kutu);
+    d.appendChild(alt);
+    return d;
+  }
+
+  // ---------- kelime kartı ----------
+  function cumleBul(i) {
+    var c = bolum.cumleler;
+    for (var k = 0; k < c.length; k++) if (c[k][0] <= i && i <= c[k][1]) return c[k];
+    return null;
+  }
+  function kartAc(i) {
+    if (!bolum) return;
+    if (seciliI >= 0 && kelimeler[seciliI]) kelimeler[seciliI].classList.remove("secili");
+    seciliI = i;
+    kelimeler[i].classList.add("secili");
+    var g = bolum.e[i] >= 0 ? bolum.sozluk[bolum.e[i]] : null;
+    document.getElementById("kart-kelime").textContent = kelimeler[i].textContent;
+    var lemma = document.getElementById("kart-lemma");
+    var tur = document.getElementById("kart-tur");
+    lemma.textContent = g ? g.l : "";
+    tur.textContent = g ? g.t : "";
+    lemma.parentNode.hidden = !(g && (g.l || g.t));
+    document.getElementById("kart-anlam").textContent = g && g.a ? g.a : "لا يوجد شرح لهذه الكلمة بعد.";
+    document.getElementById("kart-not").textContent = g ? g.n : "";
+    var c = cumleBul(i);
+    var cIt = c ? bolum.paragraflar.join(" ").split(" ").slice(c[0], c[1] + 1).join(" ") : "";
+    document.getElementById("kart-it").textContent = cIt;
+    document.getElementById("kart-ar").textContent = c ? c[2] : "";
+    kart.hidden = false;
+    perde.hidden = false;
+    kart.scrollTop = 0;
+  }
+  function kartKapat() {
+    kart.hidden = true;
+    perde.hidden = true;
+    if (seciliI >= 0 && kelimeler[seciliI]) kelimeler[seciliI].classList.remove("secili");
+    seciliI = -1;
+  }
+  document.getElementById("kart-kapat").addEventListener("click", kartKapat);
+  perde.addEventListener("click", kartKapat);
+  document.addEventListener("keydown", function (o) { if (o.key === "Escape") kartKapat(); });
+  document.getElementById("kart-dinle").addEventListener("click", function () {
+    if (seciliI < 0 || !bolum) return;
+    var c = cumleBul(seciliI);
+    var hedef = bolum.zaman[c ? c[0] : seciliI][0];
+    kartKapat();
+    oynatBuradan(hedef);
+  });
+
+  // ---------- ses ve vurgu ----------
+  function sesKur(v) {
+    ses.pause();
+    ses.preload = "none";
+    ses.src = v.ses;          // preload yok: kullanıcı oynatınca iner
+    cubuk.max = String(v.sure);
+    cubuk.value = "0";
+    sureYazi.textContent = "0:00 / " + sureYaz(v.sure);
+    durumYazi.textContent = "";
+    calar.hidden = false;
+    document.body.classList.add("calar-acik");
+    calar.classList.remove("caliyor");
+  }
+  function sesBirak() {
+    cancelAnimationFrame(dongu);
+    ses.pause();
+    ses.removeAttribute("src");
+    try { ses.load(); } catch (e) { /* yok say */ }
+    calar.hidden = true;
+    calar.classList.remove("caliyor");
+    document.body.classList.remove("calar-acik");
+    kelimeler = []; simdiki = -1;
+  }
+  function oynatBuradan(sn) {
+    try { ses.currentTime = sn; } catch (e) { /* metadata yoksa aşağıda */ }
+    if (ses.readyState < 1) {
+      ses.addEventListener("loadedmetadata", function bir() {
+        ses.removeEventListener("loadedmetadata", bir);
+        ses.currentTime = sn;
+      });
+    }
+    oynat();
+  }
+  function oynat() {
+    var p = ses.play();
+    if (p && p.catch) p.catch(function (e) {
+      if (e && e.name === "AbortError") return;
+      durumYazi.textContent = "تعذر تشغيل الصوت";
+    });
+  }
+  function konumBul(t) {
+    // t anında konuşulan belirteç: bas <= t olan son belirteç (ikili arama).
+    var lo = 0, hi = basTablo.length - 1, sonuc = -1;
+    while (lo <= hi) {
+      var orta = (lo + hi) >> 1;
+      if (basTablo[orta] <= t) { sonuc = orta; lo = orta + 1; } else hi = orta - 1;
+    }
+    return sonuc;
+  }
+  function vurgula() {
+    if (!bolum) return;
+    var t = ses.currentTime;
+    var i = konumBul(t + 0.03);
+    if (i !== simdiki) {
+      if (simdiki >= 0 && kelimeler[simdiki]) kelimeler[simdiki].classList.remove("simdi");
+      simdiki = i;
+      if (i >= 0 && kelimeler[i]) {
+        kelimeler[i].classList.add("simdi");
+        if (!ses.paused && kart.hidden) gorunurYap(kelimeler[i]);
+      }
+    }
+    cubuk.value = String(t);
+    sureYazi.textContent = sureYaz(t) + " / " + sureYaz(bolum.sure);
+  }
+  function gorunurYap(s) {
+    var r = s.getBoundingClientRect();
+    var alt = window.innerHeight - (calar.hidden ? 0 : calar.offsetHeight) - 24;
+    if (r.top < 60 || r.bottom > alt) {
+      window.scrollBy({ top: r.top - window.innerHeight * 0.33, behavior: "smooth" });
+    }
+  }
+  function dondur() {
+    vurgula();
+    if (!ses.paused) dongu = requestAnimationFrame(dondur);
+  }
+  ses.addEventListener("play", function () {
+    calar.classList.add("caliyor");
+    document.getElementById("calar-oynat").setAttribute("aria-label", "إيقاف مؤقت");
+    cancelAnimationFrame(dongu);
+    dongu = requestAnimationFrame(dondur);
+  });
+  ses.addEventListener("pause", function () {
+    calar.classList.remove("caliyor");
+    document.getElementById("calar-oynat").setAttribute("aria-label", "تشغيل");
+    cancelAnimationFrame(dongu);
+    vurgula();
+  });
+  ses.addEventListener("waiting", function () { durumYazi.textContent = "جار تحميل الصوت…"; });
+  ses.addEventListener("playing", function () { durumYazi.textContent = ""; });
+  ses.addEventListener("seeked", vurgula);
+  ses.addEventListener("ended", function () { durumYazi.textContent = "انتهى الفصل"; });
+  ses.addEventListener("error", function () {
+    if (!ses.getAttribute("src")) return;
+    durumYazi.textContent = "تعذر تحميل الصوت. يمكنك قراءة النص.";
+  });
+  document.getElementById("calar-oynat").addEventListener("click", function () {
+    if (ses.paused) oynat(); else ses.pause();
+  });
+  document.getElementById("calar-geri").addEventListener("click", function () {
+    oynatBuradan(Math.max(0, ses.currentTime - 10));
+  });
+  document.getElementById("calar-ileri").addEventListener("click", function () {
+    if (bolum) oynatBuradan(Math.min(bolum.sure, ses.currentTime + 10));
+  });
+  cubuk.addEventListener("input", function () {
+    try { ses.currentTime = Number(cubuk.value); } catch (e) { /* metadata yok */ }
+    vurgula();
+  });
+
+  // Test kancası (başsız denetim için): salt okunur durum.
+  window.leggoDurum = function () {
+    return { bolum: bolum && bolum.no, simdiki: simdiki, zaman: ses.currentTime,
+             duraklatildi: ses.paused, hazir: ses.readyState, kartAcik: !kart.hidden };
+  };
+
+  // ---------- başlat ----------
+  getir("veri/kitap.json").then(function (k) {
+    kitap = k;
+    window.addEventListener("hashchange", rota);
+    rota();
+  }).catch(function () {
+    hata("تعذر تحميل الكتاب. تحقق من الاتصال ثم أعد تحميل الصفحة.");
+  });
+})();
